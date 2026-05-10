@@ -59,7 +59,7 @@ def _user_game_dir(username):
     return d
 
 
-def _save_game(game_id: str, result: dict, description: str):
+def _save_game(game_id: str, result: dict, description: str, messages: list = None):
     """Save generated game to store and disk."""
     html_code = result.get("html_code", "")
     output_path = os.path.join(config.OUTPUT_DIR, f"{game_id}.html")
@@ -77,6 +77,7 @@ def _save_game(game_id: str, result: dict, description: str):
         "visuals": result.get("visuals", {}),
         "created_at": datetime.now().isoformat(),
         "version": 1,
+        "messages": messages or [],
     }
     game_store[game_id] = entry
 
@@ -292,6 +293,59 @@ def api_history():
     return jsonify(sorted(game_store.values(), key=lambda g: g["created_at"], reverse=True))
 
 
+@app.route("/api/chat/<game_id>")
+def api_chat_messages(game_id):
+    """Get all messages for a game/conversation."""
+    if game_id in game_store:
+        return jsonify({
+            "game_id": game_id,
+            "title": game_store[game_id].get("title", ""),
+            "messages": game_store[game_id].get("messages", []),
+        })
+    return jsonify({"error": "Game not found"}), 404
+
+
+@app.route("/api/conversations/new", methods=["POST"])
+def new_conversation():
+    """Create a new empty conversation placeholder."""
+    data = request.get_json() or {}
+    title = data.get("title", "新对话").strip() or "新对话"
+
+    conv_id = str(uuid.uuid4())[:8]
+    entry = {
+        "id": conv_id,
+        "title": title,
+        "game_type": "draft",
+        "description": "",
+        "html_code": "",
+        "spec": {},
+        "design": {},
+        "visuals": {},
+        "created_at": datetime.now().isoformat(),
+        "version": 0,
+        "messages": [],
+    }
+    game_store[conv_id] = entry
+
+    global current_user
+    if current_user:
+        user_dir = _user_game_dir(current_user)
+        user_path = os.path.join(user_dir, f"{conv_id}.json")
+        with open(user_path, "w", encoding="utf-8") as f:
+            json.dump(entry, f, ensure_ascii=False, indent=2)
+
+    return jsonify({"ok": True, "conversation_id": conv_id})
+
+
+@app.route("/api/conversations/<conv_id>", methods=["DELETE"])
+def delete_conversation(conv_id):
+    """Delete a conversation and its associated game."""
+    if conv_id in game_store:
+        _remove_game(conv_id)
+        return jsonify({"ok": True})
+    return jsonify({"error": "Conversation not found"}), 404
+
+
 # ── SocketIO handlers ──────────────────────────────────────────
 
 @socketio.on("generate_game")
@@ -304,15 +358,19 @@ def handle_generate(data):
         emit("log", {"agent": "system", "status": "error", "message": "描述太短，请更具体地描述你想要创建的游戏。"})
         return
 
+    messages = []
+
     def emit_log(agent, status, message):
-        emit("log", {"agent": agent, "status": status, "message": message,
-                     "timestamp": datetime.now().isoformat()})
+        msg = {"agent": agent, "status": status, "message": message,
+               "timestamp": datetime.now().isoformat()}
+        messages.append(msg)
+        emit("log", msg)
 
     try:
         max_retries = int(data.get("max_retries", 2))
         result = orchestrator.generate(description, emit_log, max_retries=max_retries)
         game_id = str(uuid.uuid4())[:8]
-        _save_game(game_id, result, description)
+        _save_game(game_id, result, description, messages=messages)
         _emit_result(game_id, result)
     except Exception as e:
         emit("log", {"agent": "system", "status": "error", "message": f"生成失败: {str(e)}"})
@@ -332,10 +390,13 @@ def handle_improve(data):
         return
 
     ctx = game_store[game_id]
+    messages = []
 
     def emit_log(agent, status, message):
-        emit("log", {"agent": agent, "status": status, "message": message,
-                     "timestamp": datetime.now().isoformat()})
+        msg = {"agent": agent, "status": status, "message": message,
+               "timestamp": datetime.now().isoformat()}
+        messages.append(msg)
+        emit("log", msg)
 
     try:
         max_retries = int(data.get("max_retries", 2))
@@ -348,6 +409,10 @@ def handle_improve(data):
         ctx["design"] = result.get("design", ctx.get("design", {}))
         ctx["visuals"] = result.get("visuals", ctx.get("visuals", {}))
         ctx["version"] = ctx.get("version", 1) + 1
+
+        # Append new messages to existing history
+        existing_msgs = ctx.get("messages", [])
+        ctx["messages"] = existing_msgs + messages
 
         output_path = os.path.join(config.OUTPUT_DIR, f"{game_id}.html")
         with open(output_path, "w", encoding="utf-8") as f:
@@ -375,6 +440,7 @@ def handle_get_history():
         "description": g["description"][:60],
         "created_at": g["created_at"],
         "version": g.get("version", 1),
+        "message_count": len(g.get("messages", [])),
     } for g in history])
 
 

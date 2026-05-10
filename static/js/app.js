@@ -19,6 +19,7 @@ let maxRetries = 2;
 
 // ── 当前游戏上下文 ──────────────────────────────────────────
 let currentGameId = null;
+let currentConversationId = null;
 let isLoggedIn = false;
 
 function getMaxRetries() {
@@ -36,7 +37,7 @@ function checkAuth() {
         document.getElementById('userInfo').style.display = 'flex';
         document.getElementById('loginBtn').style.display = 'none';
         document.getElementById('userNameDisplay').textContent = data.username;
-        document.getElementById('userGameCount').textContent = data.game_count + ' 个游戏';
+        document.getElementById('userGameCount').textContent = data.game_count + ' 个对话';
         document.getElementById('drawerSubtitle').textContent = '用户: ' + data.username;
         loadHistory();
       } else {
@@ -78,15 +79,21 @@ function doLogin() {
       if (data.ok) {
         M.Modal.getInstance(document.getElementById('authModal')).close();
         isLoggedIn = true;
+        currentConversationId = null;
+        currentGameId = null;
         document.getElementById('userInfo').style.display = 'flex';
         document.getElementById('loginBtn').style.display = 'none';
         document.getElementById('userNameDisplay').textContent = data.username;
-        document.getElementById('userGameCount').textContent = data.game_count + ' 个游戏';
+        document.getElementById('userGameCount').textContent = data.game_count + ' 个对话';
         document.getElementById('drawerSubtitle').textContent = '用户: ' + data.username;
         document.getElementById('authUsername').value = '';
         document.getElementById('authPassword').value = '';
+        document.getElementById('previewCard').style.display = 'none';
+        document.getElementById('previewFrame').src = '';
+        closeImprove();
+        clearLog();
         loadHistory();
-        showToast('欢迎回来，' + data.username + '！已加载 ' + data.game_count + ' 个存档');
+        showToast('欢迎回来，' + data.username + '！已加载 ' + data.game_count + ' 个对话');
       } else {
         showAuthError(data.error || '登录失败');
       }
@@ -120,13 +127,19 @@ function doRegister() {
       if (data.ok) {
         M.Modal.getInstance(document.getElementById('authModal')).close();
         isLoggedIn = true;
+        currentConversationId = null;
+        currentGameId = null;
         document.getElementById('userInfo').style.display = 'flex';
         document.getElementById('loginBtn').style.display = 'none';
         document.getElementById('userNameDisplay').textContent = data.username;
-        document.getElementById('userGameCount').textContent = '0 个游戏';
+        document.getElementById('userGameCount').textContent = '0 个对话';
         document.getElementById('drawerSubtitle').textContent = '用户: ' + data.username;
         document.getElementById('authUsername').value = '';
         document.getElementById('authPassword').value = '';
+        document.getElementById('previewCard').style.display = 'none';
+        document.getElementById('previewFrame').src = '';
+        closeImprove();
+        clearLog();
         loadHistory();
         showToast('注册成功！欢迎，' + data.username + '！');
       } else {
@@ -143,15 +156,17 @@ function logout() {
     .then(r => r.json())
     .then(() => {
       isLoggedIn = false;
+      currentConversationId = null;
+      currentGameId = null;
       document.getElementById('userInfo').style.display = 'none';
       document.getElementById('loginBtn').style.display = 'flex';
       document.getElementById('drawerSubtitle').textContent = '多智能体协作管线';
       document.getElementById('previewCard').style.display = 'none';
       document.getElementById('previewFrame').src = '';
       closeImprove();
-      // Clear history list
+      clearLog();
       document.getElementById('historyList').innerHTML =
-        '<div class="center-align" style="padding:20px;color:#999;">请登录查看存档</div>';
+        '<div class="center-align" style="padding:20px;color:#999;">请登录查看对话记录</div>';
       showToast('已退出登录');
     });
 }
@@ -279,13 +294,13 @@ function generateGame() {
   addLog('system', 'start', '启动游戏生成管线...');
   addLog('system', 'info', `输入："${desc.substring(0, 80)}${desc.length > 80 ? '...' : ''}"`);
   if (isLoggedIn) {
-    addLog('system', 'info', '已登录，游戏将自动保存到你的存档');
+    addLog('system', 'info', '已登录，对话将自动保存');
   } else {
-    addLog('system', 'warning', '未登录，生成后游戏不会保存。请先登录以保存进度。');
+    addLog('system', 'warning', '未登录，对话不会保存。请先登录以保留记录。');
   }
 
   const retries = getMaxRetries();
-  socket.emit('generate_game', { description: desc, max_retries: retries });
+  socket.emit('generate_game', { description: desc, max_retries: retries, conversation_id: currentConversationId });
 }
 
 function resetAgentStates() {
@@ -330,10 +345,13 @@ socket.on('generation_complete', (data) => {
   document.getElementById('statusText').textContent = '就绪';
   document.getElementById('activityPulse').style.display = 'none';
 
+  currentConversationId = data.game_id;
+  currentGameId = data.game_id;
+
   showPreview(data);
   loadHistory();
   if (isLoggedIn) {
-    showToast(`游戏「${data.title}」生成成功！已保存到存档。`);
+    showToast(`游戏「${data.title}」生成成功！已保存到对话。`);
   } else {
     showToast(`游戏「${data.title}」生成成功！登录后可保存。`);
   }
@@ -373,12 +391,14 @@ function updateAgentState(agent, status, message) {
 }
 
 // ── 日志控制台 ────────────────────────────────────────────────
-function addLog(agent, status, message) {
+function addLog(agent, status, message, timestamp) {
   const console = document.getElementById('logConsole');
   const entry = document.createElement('div');
   entry.className = `log-entry ${status}`;
 
-  const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+  const time = timestamp
+    ? new Date(timestamp).toLocaleTimeString('zh-CN', { hour12: false })
+    : new Date().toLocaleTimeString('zh-CN', { hour12: false });
   entry.innerHTML = `
     <span class="log-time">${time}</span>
     <span class="agent-name">[${agent}]</span>
@@ -489,41 +509,67 @@ function loadHistory() {
 socket.on('history', (games) => {
   const list = document.getElementById('historyList');
   if (!games.length) {
-    list.innerHTML = '<div class="center-align" style="padding:20px;color:#999;">暂无游戏记录</div>';
+    list.innerHTML = '<div class="center-align" style="padding:20px;color:#999;">暂无对话记录<br><span style="font-size:11px;">点击上方按钮开始新对话</span></div>';
     return;
   }
-  list.innerHTML = games.map(g => `
+  list.innerHTML = games.map(g => {
+    const msgCount = g.message_count || 0;
+    const isDraft = g.game_type === 'draft' && g.version === 0;
+    const icon = isDraft ? 'chat_bubble_outline' : 'sports_esports';
+    const badge = isDraft ? '<span class="badge" style="font-size:9px;background:#ff6d00;margin-left:4px;">草稿</span>' : `<span class="badge" style="font-size:9px;background:#6200ee;margin-left:4px;">${escapeHtml(g.game_type)}</span>`;
+    return `
     <li>
       <a href="#" onclick="loadGame('${g.id}')" title="${escapeHtml(g.description || '')}" style="display:flex;align-items:center;justify-content:space-between;">
         <span style="display:flex;align-items:center;gap:4px;overflow:hidden;">
-          <i class="material-icons" style="font-size:20px;">sports_esports</i>
+          <i class="material-icons" style="font-size:20px;">${icon}</i>
           <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(g.title)}</span>
-          <span class="badge" style="font-size:9px;background:#6200ee;margin-left:4px;">${g.game_type}</span>
+          ${badge}
+          ${msgCount > 0 ? `<span style="font-size:9px;color:#999;">${msgCount}条</span>` : ''}
         </span>
-        <i class="material-icons delete-game-btn" onclick="event.stopPropagation();deleteGame('${g.id}')" title="删除此存档" style="font-size:16px;color:#bdbdbd;flex-shrink:0;">delete_outline</i>
+        <i class="material-icons delete-game-btn" onclick="event.stopPropagation();deleteGame('${g.id}')" title="删除此对话" style="font-size:16px;color:#bdbdbd;flex-shrink:0;">delete_outline</i>
       </a>
-    </li>
-  `).join('');
+    </li>`;
+  }).join('');
 
-  // Update game count in header
   if (isLoggedIn) {
-    document.getElementById('userGameCount').textContent = games.length + ' 个游戏';
+    document.getElementById('userGameCount').textContent = games.length + ' 个对话';
   }
 });
 
 function loadGame(gameId) {
-  fetch(`/api/history`)
-    .then(r => r.json())
-    .then(games => {
+  Promise.all([
+    fetch(`/api/history`).then(r => r.json()),
+    fetch(`/api/chat/${gameId}`).then(r => r.json()),
+  ])
+    .then(([games, chat]) => {
       const game = games.find(g => g.id === gameId);
-      if (game) {
+      if (!game) return;
+
+      if (game.html_code) {
         showPreview({
           title: game.title,
+          game_id: gameId,
           preview_url: `/preview/${gameId}`,
           download_url: `/download/${gameId}`,
         });
-        M.Sidenav.getInstance(document.getElementById('drawer')).close();
+      } else {
+        document.getElementById('previewCard').style.display = 'none';
+        document.getElementById('previewFrame').src = '';
+        closeImprove();
       }
+
+      currentConversationId = gameId;
+      if (chat && chat.messages && chat.messages.length > 0) {
+        clearLog();
+        chat.messages.forEach(msg => {
+          addLog(msg.agent, msg.status, msg.message, msg.timestamp);
+        });
+      } else if (game.game_type === 'draft') {
+        clearLog();
+        addLog('system', 'info', '新对话已创建，输入游戏描述开始。', null);
+      }
+
+      M.Sidenav.getInstance(document.getElementById('drawer')).close();
     });
 }
 
@@ -542,6 +588,30 @@ function deleteGame(gameId) {
         }
         loadHistory();
         showToast('游戏存档已删除');
+      }
+    });
+}
+
+function newConversation() {
+  const title = (document.getElementById('gameDescription').value.trim() || '新对话').substring(0, 30);
+  fetch('/api/conversations/new', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: title }),
+  })
+    .then(r => r.json())
+    .then(data => {
+      if (data.ok) {
+        currentConversationId = data.conversation_id;
+        currentGameId = null;
+        document.getElementById('previewCard').style.display = 'none';
+        document.getElementById('previewFrame').src = '';
+        closeImprove();
+        clearLog();
+        addLog('system', 'info', '新对话已创建，输入游戏描述开始。', null);
+        document.getElementById('gameDescription').value = '';
+        document.getElementById('gameDescription').focus();
+        loadHistory();
       }
     });
 }
