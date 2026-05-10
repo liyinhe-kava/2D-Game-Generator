@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Bigmake - 多智能体协作工作室</title>
+<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/materialize/1.0.0/css/materialize.min.css" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+
+<!-- 顶栏 -->
+<header class="app-bar">
+  <div class="app-bar-left">
+    <a href="#" data-target="drawer" class="sidenav-trigger"><i class="material-icons">menu</i></a>
+    <span class="app-title">Bigmake</span>
+    <span class="badge mode-badge" id="modeBadge">模板</span>
+  </div>
+  <div class="app-bar-right" id="appBarRight">
+    <span id="userInfo" style="display:none;align-items:center;gap:8px;">
+      <i class="material-icons" style="font-size:18px;">person</i>
+      <span id="userNameDisplay"></span>
+      <span class="badge" style="background:rgba(255,255,255,0.2);font-size:10px;" id="userGameCount"></span>
+      <a href="#" onclick="logout()" style="color:#fff;margin-left:4px;" title="退出登录">
+        <i class="material-icons" style="font-size:18px;">logout</i>
+      </a>
+    </span>
+    <a href="#authModal" class="modal-trigger" id="loginBtn" style="color:#fff;display:flex;align-items:center;gap:4px;font-size:13px;">
+      <i class="material-icons" style="font-size:18px;">login</i>登录
+    </a>
+    <a href="#settingsModal" class="modal-trigger" title="切换模式"><i class="material-icons" style="color:#fff;">settings</i></a>
+    <span class="status-dot" id="statusDot"></span>
+    <span id="statusText">就绪</span>
+  </div>
+</header>
+
+<!-- 侧边抽屉 -->
+<ul id="drawer" class="sidenav">
+  <li><div class="user-view">
+    <div class="background" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);"></div>
+    <a href="#!"><span class="white-text name" style="font-size: 18px;">游戏工坊</span></a>
+    <a href="#!"><span class="white-text email" id="drawerSubtitle">多智能体协作管线</span></a>
+  </div></li>
+  <li><a href="#" onclick="clearHistory()"><i class="material-icons">delete_sweep</i>清空历史</a></li>
+  <li><div class="divider"></div></li>
+  <li><a class="subheader">生成历史</a></li>
+  <li id="historyList"><div class="center-align" style="padding: 20px; color: #999;">暂无游戏记录</div></li>
+</ul>
+
+<!-- 主内容 -->
+<main class="main-content" id="mainContent">
+  <div class="container-custom">
+
+    <!-- 输入区域 -->
+    <div class="card input-card z-depth-2">
+      <div class="card-content">
+        <span class="card-title">
+          <i class="material-icons left">create</i>
+          描述你想要的游戏
+        </span>
+        <div class="input-field">
+          <textarea id="gameDescription" class="materialize-textarea"
+            placeholder="用自然语言描述你想创建的游戏，例如：一个太空主题的俄罗斯方块，红色和蓝色配色..."
+            rows="3"></textarea>
+        </div>
+        <div class="quick-chips">
+          <span class="helper-text">快速示例：</span>
+          <div class="chip" onclick="setExample('俄罗斯方块')">俄罗斯方块</div>
+          <div class="chip" onclick="setExample('贪吃蛇')">贪吃蛇</div>
+          <div class="chip" onclick="setExample('迷宫逃脱')">迷宫逃脱</div>
+          <div class="chip" onclick="setExample('推箱子')">推箱子</div>
+          <div class="chip" onclick="setExample('小恐龙跑酷')">小恐龙跑酷</div>
+          <div class="chip" onclick="setExample('打砖块')">打砖块</div>
+          <div class="chip" onclick="setExample('flappy bird')">飞扬的小鸟</div>
+          <div class="chip" onclick="setExample('乒乓球对战')">乒乓球对战</div>
+          <div class="chip" onclick="setExample('2048数字合并')">2048</div>
+        </div>
+      </div>
+      <div class="card-action">
+        <button id="generateBtn" class="btn generate-btn waves-effect waves-light" onclick="generateGame()">
+          <i class="material-icons left">smart_toy</i>
+          生成游戏
+          <span class="agent-count">5个智能体</span>
+        </button>
+        <span class="api-status" id="apiStatus"></span>
+      </div>
+    </div>
+
+    <!-- 智能体活动面板 -->
+    <div class="card agent-card z-depth-2">
+      <div class="card-content">
+        <span class="card-title">
+          <i class="material-icons left">psychology</i>
+          AI 智能体协作状态
+          <span class="pulse-dot" id="activityPulse" style="display:none;"></span>
+        </span>
+        <div class="agent-pipeline">
+          <div class="agent-node" id="agent-orchestrator">
+            <i class="material-icons">account_tree</i>
+            <span class="agent-label">协调器</span>
+            <span class="agent-status"></span>
+          </div>
+          <div class="pipeline-arrow">→</div>
+          <div class="agent-node" id="agent-architect">
+            <i class="material-icons">architecture</i>
+            <span class="agent-label">架构师</span>
+            <span class="agent-status"></span>
+          </div>
+          <div class="pipeline-arrow">→</div>
+          <div class="agent-node" id="agent-designer">
+            <i class="material-icons">design_services</i>
+            <span class="agent-label">设计师</span>
+            <span class="agent-status"></span>
+          </div>
+          <div class="pipeline-arrow">→</div>
+          <div class="agent-node" id="agent-graphics">
+            <i class="material-icons">palette</i>
+            <span class="agent-label">美术师</span>
+            <span class="agent-status"></span>
+          </div>
+          <div class="pipeline-arrow">→</div>
+          <div class="agent-node" id="agent-coder">
+            <i class="material-icons">code</i>
+            <span class="agent-label">程序员</span>
+            <span class="agent-status"></span>
+          </div>
+          <div class="pipeline-arrow">→</div>
+          <div class="agent-node" id="agent-reviewer">
+            <i class="material-icons">verified</i>
+            <span class="agent-label">审查员</span>
+            <span class="agent-status"></span>
+          </div>
+        </div>
+        <div class="log-console" id="logConsole">
+          <div class="log-entry system">
+            <span class="log-time">--:--:--</span>
+            <span>系统就绪，请描述你想创建的游戏。</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 游戏预览 -->
+    <div class="card preview-card z-depth-2" id="previewCard" style="display:none;">
+      <div class="card-content" style="padding: 0;">
+        <div class="preview-header">
+          <span><i class="material-icons left">sports_esports</i><span id="previewTitle">游戏预览</span></span>
+          <div>
+            <a id="downloadLink" href="#" class="btn-flat btn-small waves-effect" download>
+              <i class="material-icons left">download</i>下载
+            </a>
+            <button class="btn-flat btn-small waves-effect" onclick="fullscreenPreview()">
+              <i class="material-icons left">fullscreen</i>全屏
+            </button>
+            <button class="btn-flat btn-small waves-effect" onclick="closePreview()">
+              <i class="material-icons left">close</i>关闭
+            </button>
+          </div>
+        </div>
+        <div class="preview-frame-wrapper">
+          <iframe id="previewFrame" sandbox="allow-scripts allow-same-origin"></iframe>
+        </div>
+      </div>
+    </div>
+
+    <!-- 改进区域（生成后显示） -->
+    <div class="card improve-card z-depth-2" id="improveCard" style="display:none;">
+      <div class="card-content">
+        <span class="card-title">
+          <i class="material-icons left">auto_fix_high</i>
+          改进当前游戏
+          <span style="font-size:12px;color:#888;font-weight:normal;margin-left:8px;" id="improveTarget"></span>
+        </span>
+        <div class="input-field" style="margin-top:8px;">
+          <textarea id="improveFeedback" class="materialize-textarea"
+            placeholder="描述你想要的修改，例如：速度加快一点、把方块改成圆形、添加分数加倍道具..."
+            rows="2"></textarea>
+        </div>
+      </div>
+      <div class="card-action">
+        <button id="improveBtn" class="btn waves-effect waves-light" onclick="improveGame()" style="background:#ff6d00;">
+          <i class="material-icons left">upgrade</i>
+          改进游戏
+        </button>
+        <button class="btn-flat waves-effect" onclick="closeImprove()">
+          <i class="material-icons left">close</i>关闭
+        </button>
+        <span style="font-size:12px;color:#888;">可以多次迭代改进，每次改进基于上一版本</span>
+      </div>
+    </div>
+
+  </div>
+</main>
+
+<!-- 登录/注册弹窗 -->
+<div id="authModal" class="modal" style="max-width:400px; border-radius:12px;">
+  <div class="modal-content">
+    <h5 style="display:flex;align-items:center;gap:8px;">
+      <i class="material-icons">account_circle</i>
+      <span id="authModalTitle">登录 / 注册</span>
+    </h5>
+    <div class="divider" style="margin:12px 0;"></div>
+
+    <div id="authError" style="display:none;padding:10px 14px;background:#fce4ec;color:#b00020;border-radius:8px;margin-bottom:12px;font-size:13px;"></div>
+
+    <div class="input-field">
+      <input id="authUsername" type="text" placeholder="输入用户名" autocomplete="username">
+      <label for="authUsername">用户名</label>
+    </div>
+
+    <div class="input-field">
+      <input id="authPassword" type="password" placeholder="输入密码" autocomplete="current-password">
+      <label for="authPassword">密码</label>
+    </div>
+
+    <div class="auth-hint" style="font-size:12px;color:#888;">
+      <i class="material-icons" style="font-size:14px;vertical-align:-2px;">info</i>
+      首次使用？输入用户名和密码后点击<strong>注册</strong>即可创建账号。数据保存在本地。
+    </div>
+  </div>
+  <div class="modal-footer" style="display:flex;gap:8px;justify-content:flex-end;">
+    <button class="btn-flat modal-close waves-effect">取消</button>
+    <button class="btn waves-effect" onclick="doRegister()" style="background:#03dac6;color:#000;">
+      <i class="material-icons left">person_add</i>注册
+    </button>
+    <button class="btn waves-effect" onclick="doLogin()" style="background:#6200ee;">
+      <i class="material-icons left">login</i>登录
+    </button>
+  </div>
+</div>
+
+<!-- 设置弹窗 -->
+<div id="settingsModal" class="modal" style="max-width:480px; border-radius:12px;">
+  <div class="modal-content">
+    <h5 style="display:flex;align-items:center;gap:8px;">
+      <i class="material-icons">settings</i> 模式设置
+    </h5>
+    <div class="divider" style="margin:12px 0;"></div>
+
+    <div style="display:flex;align-items:center;gap:12px;padding:12px;background:#f5f5f5;border-radius:8px;margin-bottom:16px;">
+      <span>当前模式：</span>
+      <span id="settingsModeBadge" style="font-weight:bold;padding:4px 14px;border-radius:12px;font-size:13px;">模板模式</span>
+      <span style="font-size:12px;color:#888;">无需API密钥即可使用</span>
+    </div>
+
+    <div class="input-field">
+      <select id="settingsProvider" onchange="onProviderChange()">
+        <option value="openai">OpenAI (兼容)</option>
+        <option value="deepseek">DeepSeek</option>
+        <option value="anthropic">Anthropic (Claude)</option>
+      </select>
+      <label>API 提供商</label>
+    </div>
+
+    <div class="input-field">
+      <input id="settingsModel" type="text" value="gpt-4o" placeholder="例如: gpt-4o, claude-sonnet-4-6">
+      <label for="settingsModel">模型名称</label>
+    </div>
+
+    <div class="input-field">
+      <input id="settingsKey" type="password" placeholder="输入你的 API Key">
+      <label for="settingsKey">API 密钥</label>
+      <span class="helper-text">密钥仅保存在当前会话中，不会上传</span>
+    </div>
+
+    <div class="input-field">
+      <input id="settingsBase" type="text" placeholder="留空使用默认地址，或输入自定义地址">
+      <label for="settingsBase">自定义 API 地址（可选）</label>
+      <span class="helper-text">使用 Ollama / 中转站 等时填写</span>
+    </div>
+
+    <div class="input-field">
+      <input id="settingsMaxRetries" type="number" min="0" max="100" value="2" placeholder="2">
+      <label for="settingsMaxRetries">最大重新生成次数</label>
+      <span class="helper-text">代码审查不通过时最多重试几次（0-10，仅 LLM 模式有效）</span>
+    </div>
+
+    <div style="display:flex;gap:8px;margin-top:8px;">
+      <a href="#" class="chip" onclick="fillDemoKey()">填入演示密钥</a>
+      <a href="#" class="chip" onclick="clearApiKey()">切换到模板模式</a>
+    </div>
+  </div>
+  <div class="modal-footer">
+    <button class="btn-flat modal-close waves-effect">取消</button>
+    <button class="btn waves-effect" onclick="saveSettings()" style="background:#6200ee;">
+      <i class="material-icons left">check</i>应用设置
+    </button>
+  </div>
+</div>
+
+<div id="toast" class="toast-msg" style="display:none;"></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/materialize/1.0.0/js/materialize.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.8.1/socket.io.min.js"></script>
+<script src="/static/js/app.js"></script>
+</body>
+</html>
